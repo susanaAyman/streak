@@ -47,21 +47,19 @@ ul:empty::after{content:"No fights saved. Keep it that way.";color:var(--soft)}
   </div>
   <div class="stats"><p id="best"></p><p id="total"></p></div>
   <section>
-    <h2>Did we fight today?</h2>
+    <label>1. Choose the day <input type="date" id="day"></label>
+    <h2 style="margin-top:16px">2. Did we fight on this day?</h2>
     <label for="note">If yes, what happened? (optional)</label>
     <textarea id="note" rows="2"></textarea>
     <div class="choices">
-      <button id="no">No 🔥</button>
-      <button id="add" disabled>Yes, reset to 0</button>
+      <button id="no" disabled>No 🔥 (+1)</button>
+      <button id="add" disabled>Yes (back to 0)</button>
     </div>
     <p id="cheer" role="status"></p>
   </section>
   <section>
     <h2>History</h2>
     <ul id="list"></ul>
-  </section>
-  <section>
-    <label>Streak started on <input type="date" id="start"></label>
   </section>
 </main>
 <script type="module">
@@ -80,34 +78,29 @@ const ROOM = '9caf7a1dd3d08d11fdac17c5a672ad95';
 const $ = id => document.getElementById(id);
 const today = () => new Date().toLocaleDateString('en-CA');
 const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-let db, start = null, fights = [];
+let db, entries = [];
 
 function show() {
-  const sorted = [...fights].sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
-  const begin = start || (sorted[0] ? sorted[0].date : today());
-  const last = sorted.length ? sorted[sorted.length - 1].date : null;
-  const current = Math.max(0, last && last >= begin ? gap(last, today()) : gap(begin, today()) + 1);
-  let best = 0, from = begin, extra = 1;
-  for (const f of sorted.filter(f => f.date >= begin)) {
-    best = Math.max(best, gap(from, f.date) - 1 + extra);
-    from = f.date; extra = 0;
+  const sorted = [...entries].sort((a, b) => a.id.localeCompare(b.id));
+  let current = 0, best = 0, total = 0;
+  for (const e of sorted) {
+    if (e.fight) current = 0;
+    else { current++; total++; }
+    best = Math.max(best, current);
   }
   $('days').textContent = current;
   $('fire').textContent = current > 0 ? '🔥' : '';
   $('label').textContent = current === 1 ? 'day without a fight' : 'days without a fight';
-  $('best').textContent = 'Best streak: ' + Math.max(best, current);
-  const fightDays = new Set(sorted.filter(f => f.date >= begin && f.date <= today()).map(f => f.date)).size;
-  $('total').textContent = 'Total days without a fight: ' + Math.max(0, gap(begin, today()) + 1 - fightDays);
-  $('start').value = start || '';
-  $('start').max = today();
-  $('list').replaceChildren(...sorted.reverse().map(f => {
+  $('best').textContent = 'Best streak: ' + best;
+  $('total').textContent = 'Total days without a fight: ' + total;
+  $('list').replaceChildren(...sorted.reverse().map(e => {
     const li = document.createElement('li');
-    li.textContent = f.date + ': ' + (f.note || 'no note');
+    li.textContent = e.id + (e.fight ? ': fight 💔 ' + (e.note || '') : ': no fight 🔥');
     const del = document.createElement('button');
     del.textContent = 'Delete';
     del.onclick = () => {
       if (del.textContent === 'Delete') { del.textContent = 'Tap again to delete'; return; }
-      write(() => db.doc('fights/' + f.id).delete());
+      write(() => db.doc('days/' + e.id).delete());
     };
     li.append(del);
     return li;
@@ -136,32 +129,26 @@ const failed = () => { $('status').textContent = 'Could not load. Reload the pag
     },
     collection: path => ({ onSnapshot: (next, error) => F.onSnapshot(F.collection(fs, ...ref(path)), next, error) })
   };
-  db.doc('meta/start').onSnapshot(s => { start = s.exists ? s.data().date : null; show(); }, failed);
-  db.collection('fights').onSnapshot(q => {
-    fights = q.docs.map(d => ({ ...d.data(), id: d.id }));
+  db.collection('days').onSnapshot(q => {
+    entries = q.docs.map(d => ({ ...d.data(), id: d.id }));
     $('status').textContent = '';
-    $('add').disabled = false;
+    $('no').disabled = $('add').disabled = false;
     show();
   }, failed);
 })();
 
-$('no').onclick = () => {
-  show();
-  $('cheer').textContent = fights.some(f => f.date === today()) ? 'A fight is already saved for today. Delete it below if it was a mistake.' : '🔥 Yay! The streak is still going.';
-};
-$('add').onclick = async () => {
-  $('cheer').textContent = '';
-  $('add').disabled = true;
-  const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-  const ok = await write(() => db.doc('fights/' + id).set({ date: today(), at: Date.now(), note: $('note').value.trim().slice(0, 2000) }));
+async function answer(fight) {
+  const date = $('day').value;
+  if (!date || date > today()) { $('cheer').textContent = 'Choose today or an earlier day.'; return; }
+  const note = fight ? $('note').value.trim().slice(0, 2000) : '';
+  $('cheer').textContent = 'Saving…';
+  const ok = await write(() => db.doc('days/' + date).set({ fight, note }));
+  $('cheer').textContent = !ok ? '' : fight ? 'Saved. The streak starts again from 0.' : 'Saved. Great job! 🔥';
   if (ok) $('note').value = '';
-  $('add').disabled = false;
-};
-$('start').onchange = e => {
-  const date = e.target.value;
-  if (db && date && date <= today()) write(() => db.doc('meta/start').set({ date }));
-};
-document.addEventListener('visibilitychange', show);
+}
+$('no').onclick = () => answer(false);
+$('add').onclick = () => answer(true);
+$('day').value = $('day').max = today();
 show();
 </script>
 </body>
