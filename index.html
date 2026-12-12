@@ -52,7 +52,7 @@ ul:empty::after{content:"No fights saved. Keep it that way.";color:var(--soft)}
     <label for="note">If yes, what happened? (optional)</label>
     <textarea id="note" rows="2"></textarea>
     <div class="choices">
-      <button id="no" disabled>No 🔥 (+1)</button>
+      <button id="no" disabled>No 🔥</button>
       <button id="add" disabled>Yes (back to 0)</button>
     </div>
     <p id="cheer" role="status"></p>
@@ -82,12 +82,20 @@ let db, entries = [];
 
 function show() {
   const sorted = [...entries].sort((a, b) => a.id.localeCompare(b.id));
-  let current = 0, best = 0, total = 0;
+  // Days between answers count as days without a fight.
+  let current = 0, best = 0, fightDays = 0;
+  let from = sorted.length ? sorted[0].id : today();
   for (const e of sorted) {
-    if (e.fight) current = 0;
-    else { current++; total++; }
-    best = Math.max(best, current);
+    if (e.fight) {
+      best = Math.max(best, gap(from, e.id));
+      current = 0; fightDays++;
+      from = new Date(Date.parse(e.id) + 86400000).toISOString().slice(0, 10);
+    } else {
+      current = gap(from, e.id) + 1;
+      best = Math.max(best, current);
+    }
   }
+  const total = sorted.length ? gap(sorted[0].id, sorted[sorted.length - 1].id) + 1 - fightDays : 0;
   $('days').textContent = current;
   $('fire').textContent = current > 0 ? '🔥' : '';
   $('label').textContent = current === 1 ? 'day without a fight' : 'days without a fight';
