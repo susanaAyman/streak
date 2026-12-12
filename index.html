@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Our no-fight streak</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light;--bg:#f4f5fb;--card:#fff;--text:#1d2140;--soft:#62678a;--line:#dfe1ef;--hero:#2b2f77;--yes:#b4234a;--no:#17734f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101226;--card:#1a1d38;--text:#eef0ff;--soft:#a6abd0;--line:#30345c;--hero:#30358a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101226;--card:#1a1d38;--text:#eef0ff;--soft:#a6abd0;--line:#30345c;--hero:#30358a}
+body{margin:0;padding:24px 16px;background:var(--bg);color:var(--text);font-family:Outfit,system-ui,sans-serif;line-height:1.4}
+main{max-width:480px;margin:auto}
+h1{font-size:1.25rem;font-weight:600;margin:0 0 16px}
+#status{color:var(--soft);margin:0}
+.hero{background:var(--hero);color:#fff;border-radius:24px;padding:28px 16px;text-align:center}
+#days{font-size:8rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+#fire{font-size:2.5rem}
+.hero p{margin:4px 0 0;font-size:1.2rem}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stats p,section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0 0}
+.stats p{font-weight:600}
+h2{font-size:1.1rem;margin:0 0 12px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+input,textarea,button{font:inherit;box-sizing:border-box;width:100%;margin-top:8px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+button{cursor:pointer;font-weight:600}
+button:disabled{opacity:.5}
+#no{background:var(--no);color:#fff;border:0}
+#add{background:var(--yes);color:#fff;border:0}
+.choices button{margin:0}
+#cheer{margin:8px 0;color:var(--soft)}
+label{color:var(--soft)}
+ul{list-style:none;padding:0;margin:0}
+li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+li button{width:auto;margin:0 0 0 8px;padding:4px 8px;border:0;background:none;color:var(--soft);text-decoration:underline}
+ul:empty::after{content:"No fights saved. Keep it that way.";color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Our no-fight streak 🤝</h1>
+  <p id="status" role="status">Loading…</p>
+  <div class="hero">
+    <div id="days">–</div>
+    <div id="fire"></div>
+    <p id="label">days without a fight</p>
+  </div>
+  <div class="stats"><p id="best"></p><p id="total"></p></div>
+  <section>
+    <h2>Did we fight today?</h2>
+    <label for="note">If yes, what happened? (optional)</label>
+    <textarea id="note" rows="2"></textarea>
+    <div class="choices">
+      <button id="no">No 🔥</button>
+      <button id="add" disabled>Yes, reset to 0</button>
+    </div>
+    <p id="cheer" role="status"></p>
+  </section>
+  <section>
+    <h2>History</h2>
+    <ul id="list"></ul>
+  </section>
+  <section>
+    <label>Streak started on <input type="date" id="start"></label>
+  </section>
+</main>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import * as F from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+
+// Your Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyB4qv7hc-Gywt6X_zwLTNyufxmYRwofdts",
+  authDomain: "streak-fight.firebaseapp.com",
+  projectId: "streak-fight",
+  appId: "1:617599317617:web:deafa11b5edba7c2094dd0"
+};
+// 2) The secret folder where your streak is saved. Leave it as it is.
+const ROOM = '9caf7a1dd3d08d11fdac17c5a672ad95';
+const $ = id => document.getElementById(id);
+const today = () => new Date().toLocaleDateString('en-CA');
+const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+let db, start = null, fights = [];
+
+function show() {
+  const sorted = [...fights].sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at);
+  const begin = start || (sorted[0] ? sorted[0].date : today());
+  const last = sorted.length ? sorted[sorted.length - 1].date : null;
+  const current = Math.max(0, last && last >= begin ? gap(last, today()) : gap(begin, today()) + 1);
+  let best = 0, from = begin, extra = 1;
+  for (const f of sorted.filter(f => f.date >= begin)) {
+    best = Math.max(best, gap(from, f.date) - 1 + extra);
+    from = f.date; extra = 0;
+  }
+  $('days').textContent = current;
+  $('fire').textContent = current > 0 ? '🔥' : '';
+  $('label').textContent = current === 1 ? 'day without a fight' : 'days without a fight';
+  $('best').textContent = 'Best streak: ' + Math.max(best, current);
+  const fightDays = new Set(sorted.filter(f => f.date >= begin && f.date <= today()).map(f => f.date)).size;
+  $('total').textContent = 'Total days without a fight: ' + Math.max(0, gap(begin, today()) + 1 - fightDays);
+  $('start').value = start || '';
+  $('start').max = today();
+  $('list').replaceChildren(...sorted.reverse().map(f => {
+    const li = document.createElement('li');
+    li.textContent = f.date + ': ' + (f.note || 'no note');
+    const del = document.createElement('button');
+    del.textContent = 'Delete';
+    del.onclick = () => {
+      if (del.textContent === 'Delete') { del.textContent = 'Tap again to delete'; return; }
+      write(() => db.doc('fights/' + f.id).delete());
+    };
+    li.append(del);
+    return li;
+  }));
+}
+
+async function write(action) {
+  try { await action(); $('status').textContent = ''; return true; }
+  catch (e) { $('status').textContent = 'Not saved. Check the Firestore rules, then reload.'; return false; }
+}
+
+const failed = () => { $('status').textContent = 'Could not load. Reload the page.'; };
+
+(async () => {
+  if (firebaseConfig.projectId === 'PASTE_HERE') { $('status').textContent = 'Add your Firebase config to index.html first.'; return; }
+  const fs = F.getFirestore(initializeApp(firebaseConfig));
+  const ref = path => ['rooms', ROOM, ...path.split('/')];
+  db = {
+    doc: path => {
+      const d = F.doc(fs, ...ref(path));
+      return {
+        set: data => F.setDoc(d, data),
+        delete: () => F.deleteDoc(d),
+        onSnapshot: (next, error) => F.onSnapshot(d, s => next({ exists: s.exists(), data: () => s.data() }), error)
+      };
+    },
+    collection: path => ({ onSnapshot: (next, error) => F.onSnapshot(F.collection(fs, ...ref(path)), next, error) })
+  };
+  db.doc('meta/start').onSnapshot(s => { start = s.exists ? s.data().date : null; show(); }, failed);
+  db.collection('fights').onSnapshot(q => {
+    fights = q.docs.map(d => ({ ...d.data(), id: d.id }));
+    $('status').textContent = '';
+    $('add').disabled = false;
+    show();
+  }, failed);
+})();
+
+$('no').onclick = () => {
+  show();
+  $('cheer').textContent = fights.some(f => f.date === today()) ? 'A fight is already saved for today. Delete it below if it was a mistake.' : '🔥 Yay! The streak is still going.';
+};
+$('add').onclick = async () => {
+  $('cheer').textContent = '';
+  $('add').disabled = true;
+  const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  const ok = await write(() => db.doc('fights/' + id).set({ date: today(), at: Date.now(), note: $('note').value.trim().slice(0, 2000) }));
+  if (ok) $('note').value = '';
+  $('add').disabled = false;
+};
+$('start').onchange = e => {
+  const date = e.target.value;
+  if (db && date && date <= today()) write(() => db.doc('meta/start').set({ date }));
+};
+document.addEventListener('visibilitychange', show);
+show();
+</script>
+</body>
+</html>
